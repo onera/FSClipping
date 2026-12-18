@@ -5,6 +5,7 @@
 
 #include "FSClipping/FSClippedMesh.h"
 #include "FSClipping/FSClippedMeshParams.h"
+#include "../DatasetTestUtils.hpp"
 #include "TestUtilsParallel.hpp"
 #include "gtest/gtest.h"
 #include <FSDataManagerData.h>
@@ -76,6 +77,44 @@ TEST(FSClippingTestInterfaceParAsym, Cube)
     polyMeshExportImport(&clac, ptr,
                          MeshPath(meshID == 1 ? "output/cube_clipped_coarse_asym" : "output/cube_clipped_fine_asym"),
                          1, true);
+  }
+}
+
+// Each clipped cell carries its parent's dataset row, on procs touching the interface or not
+TEST(FSClippingTestInterfaceParAsym, CubeCopiesVolumeDataset)
+{
+  FSClac globalClac(MPI_COMM_WORLD);
+  const FS_intT meshID = AsymMeshID(globalClac.GetProcID(), kNMesh1);
+  FSClac clac;
+  globalClac.DivideIntoGroups(meshID, clac);
+  FSDataManagerData* data = new FSDataManagerData(&globalClac);
+
+  FSClippedMeshParams clippedParams;
+  clippedParams.mMeshKeyOriginal1 = "original1";
+  clippedParams.mMeshKeyOriginal2 = "original2";
+  clippedParams.mMeshKeyClipped1 = "clippedMesh1";
+  clippedParams.mMeshKeyClipped2 = "clippedMesh2";
+  clippedParams.mMarker1 = 6;
+  clippedParams.mMarker2 = 5;
+  clippedParams.mTol = 1e-8;
+
+  if(meshID == 1 || meshID == 2) {
+    FSMesh* meshPtr = data->GetMesh(meshID == 1 ? "original1" : "original2", &clac);
+    LoadMeshWithClac(meshPtr, MeshPath(meshID == 1 ? "input/cube_hexa_coarse_par.grid" : "input/cube_hexa_fine_par.grid"));
+    polyMeshRepartition(&clac, meshPtr->GetMeshData());
+    meshPtr->GetMeshData()->GetUnstructCells().CreateLocalNumbering();
+    datasettest::AddBBoxCenterDataset(*meshPtr, "BBoxCenter");
+  }
+
+  FSClippedMesh clippedMesh(&globalClac);
+  const bool success = clippedMesh.DoOp(data, &clippedParams);
+  if(!success)
+    FSError.Print();
+  ASSERT_TRUE(success);
+
+  if(meshID == 1 || meshID == 2) {
+    FSMesh* meshClippedPtr = data->GetMesh(meshID == 1 ? "clippedMesh1" : "clippedMesh2", false);
+    datasettest::ExpectBBoxCenterDataset(*meshClippedPtr, "BBoxCenter", 1e-6);
   }
 }
 

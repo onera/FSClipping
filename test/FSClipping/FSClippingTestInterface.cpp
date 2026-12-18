@@ -13,6 +13,7 @@
 #include "FSClipping/FSBoundaryFaceProvider.h"
 #include "FSClipping/FSClippingEngine.h"
 #include "FSClipping/FSFaceMatcher.h"
+#include "DatasetTestUtils.hpp"
 #include "TestUtils.hpp"
 
 _FS_BEGIN_NAMESPACE
@@ -242,6 +243,17 @@ TEST(FSClippingTestInterface, VolumePoolsAreConsecutive)
   const FS_intT poly2D = um.GetCellPoolIndex(FSMeshEnums::CT_Poly2D);
   EXPECT_EQ(poly3D, hexa + 1);
   EXPECT_GT(poly2D, poly3D);
+}
+
+// Each clipped cell carries its parent's dataset row
+TEST(FSClippingTestInterface, ClipSerialCopiesVolumeDataset)
+{
+  FSClac clac1, clac2;
+  auto mesh1 = LoadMeshTau(clac1, MeshPath("input/cube_hexa_coarse.grid"));
+  auto mesh2 = LoadMeshTau(clac2, MeshPath("input/cube_tetra_fine.grid"));
+  datasettest::AddBBoxCenterDataset(mesh1, "BBoxCenter");
+  auto clipped = ClipSerial(clac1, clac2, mesh1, mesh2, 2, 1, 1e-8);
+  datasettest::ExpectBBoxCenterDataset(clipped, "BBoxCenter", 1e-6);
 }
 
 TEST(FSClippingTestInterface, ReconstructClippedMeshHexaTetra)
