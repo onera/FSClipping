@@ -103,7 +103,8 @@ add_test(NAME example.howToCopyDatasets
 set_tests_properties(example.howToCopyDatasets PROPERTIES
                      ENVIRONMENT_MODIFICATION "${example_env}"
                      PASS_REGULAR_EXPRESSION "Datasets copied : OK"
-                     FAIL_REGULAR_EXPRESSION "\\*\\*\\* ERROR \\*\\*\\*"
+                     # A PASS regex makes ctest ignore the exit code: a Python exception on one group must still fail
+                     FAIL_REGULAR_EXPRESSION "\\*\\*\\* ERROR \\*\\*\\*;Traceback"
                      LABELS "PythonExamples")
 if(AVAILABLE_CORES AND AVAILABLE_CORES LESS nproc)
   set_tests_properties(example.howToCopyDatasets PROPERTIES DISABLED TRUE)
