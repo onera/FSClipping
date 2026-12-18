@@ -92,9 +92,10 @@ FSMesh FSMeshReconstruction::Build(const FSUnstructMeshData& meshDataOriginal, F
     meshClipped.InitUnstructCells(type, cell2Node);
   }
 
-  meshDataClippedPtr->InitUnstructCells(FSMeshEnums::CT_Poly2D, cell2NodePoly2D);
+  // Poly3D right after the inner pools so the volume pools stay consecutive, as a dataset requires
   meshDataClippedPtr->InitUnstructCells(FSMeshEnums::CT_Poly3D, cell2NodePoly3D);
   meshDataClippedPtr->InitUnstructCellFaces(FSMeshEnums::CT_Poly3D, polyFaces);
+  meshDataClippedPtr->InitUnstructCells(FSMeshEnums::CT_Poly2D, cell2NodePoly2D);
   meshClipped.EndInitialization();
 
   FSQuantityDescArrayT coordsDesc(3);

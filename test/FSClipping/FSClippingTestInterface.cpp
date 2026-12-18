@@ -228,6 +228,22 @@ TEST(FSClippingTestInterface, ReconstructClippedMeshHexaHexa)
   polyMeshExportImport(&clac3, ptr, MeshPath("output/cube_clipped_HexaHexa"), 1, false);
 }
 
+// Datasets must span consecutive pools: inner volume pools then Poly3D, with Poly2D after them
+TEST(FSClippingTestInterface, VolumePoolsAreConsecutive)
+{
+  FSClac clac1, clac2;
+  auto mesh1 = LoadMeshTau(clac1, MeshPath("input/cube_hexa_coarse.grid"));
+  auto mesh2 = LoadMeshTau(clac2, MeshPath("input/cube_tetra_fine.grid"));
+  auto clipped = ClipSerial(clac1, clac2, mesh1, mesh2, 2, 1, 1e-8);
+
+  const auto& um = clipped.GetMeshData()->GetUnstructCells();
+  const FS_intT hexa = um.GetCellPoolIndex(FSMeshEnums::CT_Hexa8);
+  const FS_intT poly3D = um.GetCellPoolIndex(FSMeshEnums::CT_Poly3D);
+  const FS_intT poly2D = um.GetCellPoolIndex(FSMeshEnums::CT_Poly2D);
+  EXPECT_EQ(poly3D, hexa + 1);
+  EXPECT_GT(poly2D, poly3D);
+}
+
 TEST(FSClippingTestInterface, ReconstructClippedMeshHexaTetra)
 {
   FSClac clac1, clac2, clac3;
