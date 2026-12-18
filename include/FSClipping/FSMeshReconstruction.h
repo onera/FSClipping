@@ -6,12 +6,19 @@
 #include <FSUnstructMeshData.h>
 #include <map>
 #include <set>
+#include <vector>
 
 
 _FS_BEGIN_NAMESPACE
 
 // Shape of the clipped mesh: key = cell pool to create, value = its attribute names
 using FSPoolLayout = std::map<FSMeshEnums::CellType, std::set<FSString>>;
+
+// How a dataset of the original mesh maps onto the clipped mesh: types spanned there, and source row of each new row
+struct FSDatasetRowMap {
+  FSIntArrayT cellTypes;           // in the clipped mesh's pool order
+  std::vector<FS_intT> sourceRows; // one per new row, index into the original dataset's values
+};
 
 class FSMeshReconstruction
 {
@@ -26,7 +33,20 @@ public:
 
   void CopyAttributes(const FSMesh& meshOriginal, FSMesh& meshClipped);
 
+  // Recreate on meshDataNew every dataset of meshDataOriginal that a mapper handles; others are logged and skipped
+  void CopyDatasets(const FSUnstructMeshData& meshDataOriginal, const FSTopologyData& topo,
+                    FSUnstructMeshData& meshDataNew);
+
 private:
+  // Volume datasets spanning all cells of all original volume pools; false for any other dataset
+  static bool MapVolumeDataset(const FSUnstructMeshData& meshDataOriginal, const FSUnstructDataset& dataset,
+                               const FSTopologyData& topo, const FSUnstructMeshData& meshDataNew,
+                               FSDatasetRowMap& rowMap);
+
+  // Build the new values (row r <- original row sourceRows[r]) and register them under the same name, names and specs
+  static void InitMappedDataset(const FSString& name, const FSUnstructDataset& dataset, const FSDatasetRowMap& rowMap,
+                                FSUnstructMeshData& meshDataNew);
+
   /*
     Parallel assembly of the distributed node numbering :
       1 - Decide ownership of nodes shared across procs, keyed by their exact identity (nodeGlobalNumbers)

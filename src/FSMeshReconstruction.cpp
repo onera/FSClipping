@@ -46,6 +46,21 @@ void InitIntCellAttribute(FSUnstructMeshData& meshData, const FSString& name, FS
     meshData.InitCellAttribute(name, t, values);
 }
 
+// Volume pools of the mesh, even empty ones (GetCellTypes skips them), in pool order
+std::vector<FSMeshEnums::CellType> VolumePools(const FSUnstructMeshData& meshData)
+{
+  std::map<FS_intT, FSMeshEnums::CellType> byIndex;
+  for(FS_intT i = 0; i < FSMESH_NUNSTRUCTVOLUMECELLTYPES; ++i) {
+    const FSMeshEnums::CellType t = FSMeshEnums::cUnstructVolumeCellTypes[i];
+    if(meshData.HasCellPool(t))
+      byIndex[meshData.GetCellPoolIndex(t)] = t;
+  }
+  std::vector<FSMeshEnums::CellType> types;
+  for(const auto& [index, t] : byIndex)
+    types.push_back(t);
+  return types;
+}
+
 } // namespace
 
 FSMesh FSMeshReconstruction::Build(const FSUnstructMeshData& meshDataOriginal, FSTopologyData& topologyData)
@@ -124,6 +139,7 @@ FSMesh FSMeshReconstruction::Build(const FSUnstructMeshData& meshDataOriginal, F
       unstructMeshData.InitGlobalCellNumber(FSMeshEnums::CT_Node, 0);
   }
   CopyCellAttributes(meshDataOriginal, topologyData, unstructMeshData);
+  CopyDatasets(meshDataOriginal, topologyData, unstructMeshData);
 
   success = meshClipped.IsInitialized();
   if(!success)
@@ -272,6 +288,97 @@ void FSMeshReconstruction::CopyCellAttributes(const FSUnstructMeshData& meshData
       }
     }
   }
+}
+
+void FSMeshReconstruction::CopyDatasets(const FSUnstructMeshData& meshDataOriginal, const FSTopologyData& topo,
+                                        FSUnstructMeshData& meshDataNew)
+{
+  // Same names in the same order on every proc, so every proc creates the same datasets
+  const FSStringArrayT names = meshDataOriginal.GetDatasetNames();
+  for(FSStringArrayT::ConstIterator NI = names.BeginConst(); NI.IsValid(); ++NI) {
+    // The coordinates are rebuilt by Build, never copied
+    if(*NI == FSDataName::Coordinates())
+      continue;
+    const FSUnstructDataset& dataset = meshDataOriginal.GetDataset(*NI);
+    FSDatasetRowMap rowMap;
+    if(MapVolumeDataset(meshDataOriginal, dataset, topo, meshDataNew, rowMap)) {
+      InitMappedDataset(*NI, dataset, rowMap, meshDataNew);
+      continue;
+    }
+    // Node, surface, mixed or indexed datasets: their mappers are still to come
+    FSString msg = "FSMeshReconstruction : dataset '";
+    msg += *NI;
+    msg += "' is not a volume dataset, not copied to the clipped mesh";
+    FSLog(&clac_, 0, msg.c_str(), 0);
+  }
+}
+
+bool FSMeshReconstruction::MapVolumeDataset(const FSUnstructMeshData& meshDataOriginal, const FSUnstructDataset& dataset,
+                                            const FSTopologyData& topo, const FSUnstructMeshData& meshDataNew,
+                                            FSDatasetRowMap& rowMap)
+{
+  if(!dataset.SpansAllCells())
+    return false;
+
+  // Must cover exactly the volume pools of the original mesh, which are the same on every proc
+  std::set<FS_intT> volumeTypes;
+  for(const FSMeshEnums::CellType t : VolumePools(meshDataOriginal))
+    volumeTypes.insert(t);
+  const FSIntArrayT& datasetTypeArray = dataset.GetCellTypes();
+  std::set<FS_intT> datasetTypes;
+  for(FS_intT i = 0; i < datasetTypeArray.Size(); ++i)
+    datasetTypes.insert(datasetTypeArray[i]);
+  if(volumeTypes.empty() || datasetTypes != volumeTypes)
+    return false;
+
+  // Row of a parent cell in the original values: local rank in its pool + offset of its pool in the dataset
+  std::map<FS_intT, FS_intT> rowShift;
+  for(const FS_intT t : volumeTypes) {
+    const auto type = FSMeshEnums::Int2CellType(t);
+    rowShift[t] = meshDataOriginal.DetermineCellOffsetForDataset(type, dataset) -
+                  meshDataOriginal.GetCellPool(type)->GetOffset();
+  }
+
+  // Every volume pool of the clipped mesh, even an empty one, in pool order
+  const std::vector<FSMeshEnums::CellType> newTypes = VolumePools(meshDataNew);
+
+  static const FSIntArrayT noParent;
+  rowMap.cellTypes.Resize(FS_intT(newTypes.size()));
+  rowMap.sourceRows.clear();
+  FS_intT k = 0;
+  for(const FSMeshEnums::CellType t : newTypes) {
+    rowMap.cellTypes[k++] = t;
+    const auto parentIt = topo.cellParent.find(t);
+    const FSIntArrayT& parents = (parentIt != topo.cellParent.end()) ? parentIt->second : noParent;
+    if(parents.Size() != meshDataNew.GetNCells(t))
+      FSError.SetAndPrintAndExit("FSMeshReconstruction : volume cells without parent, dataset not copied");
+    for(FS_intT i = 0; i < parents.Size(); ++i) {
+      const auto shift = rowShift.find(ParentTypeOf(topo, t, i));
+      if(shift == rowShift.end())
+        FSError.SetAndPrintAndExit("FSMeshReconstruction : volume cell whose parent is not a volume cell");
+      rowMap.sourceRows.push_back(parents[i] + shift->second);
+    }
+  }
+  return true;
+}
+
+void FSMeshReconstruction::InitMappedDataset(const FSString& name, const FSUnstructDataset& dataset,
+                                             const FSDatasetRowMap& rowMap, FSUnstructMeshData& meshDataNew)
+{
+  const FSDatasetInfo info(dataset.GetNames(), dataset.GetSpecs(), rowMap.cellTypes);
+  const FS_intT nRows = FS_intT(rowMap.sourceRows.size());
+  // FSDM may reject an empty values array: the zero-fill overload sizes it itself
+  if(nRows == 0) {
+    meshDataNew.InitDataset(name, info);
+    return;
+  }
+  const FS_intT nVars = dataset.GetNVars();
+  const FSFloatArrayT& valuesOriginal = dataset.GetValues();
+  FSFloatArrayT values(nRows, nVars);
+  for(FS_intT r = 0; r < nRows; ++r)
+    for(FS_intT v = 0; v < nVars; ++v)
+      values(r, v) = valuesOriginal(rowMap.sourceRows[r], v);
+  meshDataNew.InitDataset(name, info, values);
 }
 
 void FSMeshReconstruction::CopyAttributes(const FSMesh& meshOriginal, FSMesh& meshClipped)

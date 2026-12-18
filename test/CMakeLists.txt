@@ -31,7 +31,8 @@ add_executable(FSClippingTest FSClipping/FSClippingTestGeo.cpp
                               FSClipping/FSClippingTestVertexSnap.cpp
                               FSClipping/FSClippingTestPolyCell.cpp
                               FSClipping/FSClippingTestTopologySink.cpp
-                              FSClipping/FSClippingTestCellAttributes.cpp)
+                              FSClipping/FSClippingTestCellAttributes.cpp
+                              FSClipping/FSClippingTestDatasets.cpp)
 target_link_libraries(FSClippingTest PUBLIC GTest::gtest_mpi_main fsclipping::fsclipping)
 target_compile_definitions(FSClippingTest PRIVATE FS_TEST_DATA_DIR="${test_data_dir}")
 fs_enable_warnings(FSClippingTest)
