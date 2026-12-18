@@ -96,3 +96,15 @@ if(AVAILABLE_CORES AND AVAILABLE_CORES LESS nproc)
   message(STATUS "Disabling test example.howToComputeClippedMesh: requires ${nproc} cores but only ${AVAILABLE_CORES} available")
   set_tests_properties(example.howToComputeClippedMesh PROPERTIES DISABLED TRUE)
 endif()
+
+add_test(NAME example.howToCopyDatasets
+         COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} ${nproc} ${Python_EXECUTABLE}
+                 ${example_dir}/howToCopyDatasets.py)
+set_tests_properties(example.howToCopyDatasets PROPERTIES
+                     ENVIRONMENT_MODIFICATION "${example_env}"
+                     PASS_REGULAR_EXPRESSION "Datasets copied : OK"
+                     FAIL_REGULAR_EXPRESSION "\\*\\*\\* ERROR \\*\\*\\*"
+                     LABELS "PythonExamples")
+if(AVAILABLE_CORES AND AVAILABLE_CORES LESS nproc)
+  set_tests_properties(example.howToCopyDatasets PROPERTIES DISABLED TRUE)
+endif()
